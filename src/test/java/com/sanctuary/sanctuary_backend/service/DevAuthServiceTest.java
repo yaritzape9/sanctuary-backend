@@ -55,8 +55,10 @@ class DevAuthServiceTest {
     void mintTokenForEmail_throwsWhenUserNotFound() {
         when(userRepository.findByEmail("missing@example.com")).thenReturn(Optional.empty());
 
-        assertThrows(NoSuchElementException.class,
+        NoSuchElementException ex = assertThrows(NoSuchElementException.class,
             () -> devAuthService.mintTokenForEmail("missing@example.com"));
+        // ApiException returns this message in the 400 body, so it must not echo the email
+        assertFalse(ex.getMessage().contains("missing@example.com"));
     }
 
     @Test
@@ -75,7 +77,9 @@ class DevAuthServiceTest {
     void promoteToDev_throwsWhenUserNotFound() {
         when(userRepository.findByEmail("missing@example.com")).thenReturn(Optional.empty());
 
-        assertThrows(NoSuchElementException.class,
+        NoSuchElementException ex = assertThrows(NoSuchElementException.class,
             () -> devAuthService.promoteToDev("missing@example.com"));
+        // ApiException returns this message in the 400 body, so it must not echo the email
+        assertFalse(ex.getMessage().contains("missing@example.com"));
     }
 }

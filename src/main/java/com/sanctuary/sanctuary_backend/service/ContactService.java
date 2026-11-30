@@ -31,7 +31,8 @@ public class ContactService {
         contact.setPhone(phone);
         contact.setRelationship(relationship);
         Contact saved = repo.save(contact);
-        log.info("Contact added for user {}: {}", userId, saved.getId());
+        // Contact ID only: no user ID, name or phone in logs (roadmap 3.7)
+        log.info("Contact added: {}", saved.getId());
         return saved;
     }
 
@@ -45,7 +46,7 @@ public class ContactService {
         contact.setPhone(phone);
         contact.setRelationship(relationship);
         Contact updated = repo.save(contact);
-        log.info("Contact {} updated by user {}", contactId, userId);
+        log.info("Contact {} updated", contactId);
         return updated;
     }
 
@@ -57,6 +58,6 @@ public class ContactService {
             throw new SecurityException("Contact does not belong to this user");
         }
         repo.delete(contact);
-        log.info("Contact {} deleted by user {}", contactId, userId);
+        log.info("Contact {} deleted", contactId);
     }
 }
