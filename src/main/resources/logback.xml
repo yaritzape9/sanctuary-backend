@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Safety net for roadmap 3.7: code must never log emails or phone numbers, but if one
+  slips through (e.g. a database error that quotes an email), it is masked here before
+  anything is written. Masks the message AND the stack trace.
+
+  Named logback.xml (not logback-spring.xml) so logback loads it itself: masking is on
+  in plain unit tests and in the first startup lines, before Spring is running.
+
+  %nopex is a guard: it stops logback from ever appending its own (unmasked) stack
+  trace after the masked one. LogMaskingTest checks the trace is masked and printed once.
+-->
+<configuration>
+    <!-- Email: anything@domain.tld -->
+    <property name="EMAIL_REGEX" value="[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"/>
+    <!-- US phone in any typed format: +12125550111, (212) 555-0111, 212-555-0111, 212.555.0111.
+         The digit lookarounds keep longer digit runs (e.g. a UUID's 12-digit tail) intact. -->
+    <property name="PHONE_REGEX" value="(?&lt;!\d)(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <!-- Same layout as Spring Boot's default console log, without colors -->
+            <pattern>%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %5p ${PID:- } --- [%15.15t] %-40.40logger{39} : %replace(%replace(%m%n%ex){'${EMAIL_REGEX}', '[email]'}){'${PHONE_REGEX}', '[phone]'}%nopex</pattern>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

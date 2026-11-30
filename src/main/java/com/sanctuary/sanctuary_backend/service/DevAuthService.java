@@ -20,13 +20,13 @@ public class DevAuthService {
 
     public String mintTokenForEmail(String email) {
         User user = userRepository.findByEmail(email)
-            .orElseThrow(() -> new NoSuchElementException("No user found with email: " + email));
+            .orElseThrow(() -> new NoSuchElementException("No user found"));
         return jwtUtil.generateToken(user.getId(), user.getRole());
     }
 
     public User promoteToDev(String email) {
         User user = userRepository.findByEmail(email)
-            .orElseThrow(() -> new NoSuchElementException("No user found with email: " + email));
+            .orElseThrow(() -> new NoSuchElementException("No user found"));
         user.setRole(Role.DEV);
         return userRepository.save(user);
     }
