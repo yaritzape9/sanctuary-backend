@@ -57,7 +57,7 @@ class DevAuthServiceTest {
 
         NoSuchElementException ex = assertThrows(NoSuchElementException.class,
             () -> devAuthService.mintTokenForEmail("missing@example.com"));
-        // ApiException returns this message in the 400 body, so it must not echo the email
+        // Exception messages can end up in logs, so this one must not echo the email
         assertFalse(ex.getMessage().contains("missing@example.com"));
     }
 
@@ -79,7 +79,7 @@ class DevAuthServiceTest {
 
         NoSuchElementException ex = assertThrows(NoSuchElementException.class,
             () -> devAuthService.promoteToDev("missing@example.com"));
-        // ApiException returns this message in the 400 body, so it must not echo the email
+        // Exception messages can end up in logs, so this one must not echo the email
         assertFalse(ex.getMessage().contains("missing@example.com"));
     }
 }

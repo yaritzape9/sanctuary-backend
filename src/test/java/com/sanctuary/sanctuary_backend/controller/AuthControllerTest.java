@@ -1,6 +1,5 @@
 package com.sanctuary.sanctuary_backend.controller;
 
-import com.sanctuary.sanctuary_backend.exception.ApiException;
 import com.sanctuary.sanctuary_backend.exception.EmailAlreadyRegisteredException;
 import com.sanctuary.sanctuary_backend.exception.GlobalExceptionHandler;
 import com.sanctuary.sanctuary_backend.exception.InvalidGoogleTokenException;
@@ -26,9 +25,9 @@ class AuthControllerTest {
 
     @BeforeEach
     void setUp() {
-        // Register both app-wide advices so the test proves the controller's own handlers win over them
+        // Register the app-wide advice so the test proves the controller's own handlers win over it
         mockMvc = MockMvcBuilders.standaloneSetup(new AuthController(authService))
-            .setControllerAdvice(new ApiException(), new GlobalExceptionHandler())
+            .setControllerAdvice(new GlobalExceptionHandler())
             // Twilio puts an XML converter on the classpath; Boot orders it last, standalone MockMvc doesn't
             .defaultRequest(post("/").accept(MediaType.APPLICATION_JSON))
             .build();

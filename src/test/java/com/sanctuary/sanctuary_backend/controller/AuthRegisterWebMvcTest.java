@@ -155,7 +155,7 @@ class AuthRegisterWebMvcTest {
     void malformedJson_returns400WithoutEchoingInput() throws Exception {
         mockMvc.perform(register("{\"email\": \"PRIVATE@example.com\", \"password\": oops"))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.error").value("Malformed request body"))
+            .andExpect(jsonPath("$.message").value("Malformed request body"))
             .andExpect(content().string(not(containsString("PRIVATE@example.com"))));
 
         verify(authService, never()).register(any(), any());

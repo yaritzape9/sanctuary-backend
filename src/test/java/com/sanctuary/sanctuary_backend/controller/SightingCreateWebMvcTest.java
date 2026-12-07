@@ -90,7 +90,7 @@ class SightingCreateWebMvcTest {
     void malformedJson_returns400WithoutEchoingInput() throws Exception {
         mockMvc.perform(createAs("real-reporter", "{\"location\": \"PRIVATE-ADDRESS\", \"lat\": oops"))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.error").value("Malformed request body"))
+            .andExpect(jsonPath("$.message").value("Malformed request body"))
             .andExpect(content().string(not(containsString("oops"))))
             .andExpect(content().string(not(containsString("PRIVATE-ADDRESS"))));
 
