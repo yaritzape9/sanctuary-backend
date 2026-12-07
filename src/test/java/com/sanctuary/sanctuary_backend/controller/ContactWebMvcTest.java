@@ -147,7 +147,7 @@ class ContactWebMvcTest {
     void unknownRelationship_returns400WithoutEchoingInput() throws Exception {
         mockMvc.perform(add(body("Mom", "2125550100", "COUSIN")))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.error").value("Malformed request body"))
+            .andExpect(jsonPath("$.message").value("Malformed request body"))
             .andExpect(content().string(not(containsString("2125550100"))));
 
         verifyNoInteractions(contactService);

@@ -1,6 +1,5 @@
 package com.sanctuary.sanctuary_backend.controller;
 
-import com.sanctuary.sanctuary_backend.exception.ApiException;
 import com.sanctuary.sanctuary_backend.exception.GlobalExceptionHandler;
 import com.sanctuary.sanctuary_backend.model.Sighting;
 import com.sanctuary.sanctuary_backend.service.SightingService;
@@ -46,8 +45,7 @@ class SightingControllerTest {
     void setUp() {
         mockMvc = MockMvcBuilders
             .standaloneSetup(new SightingController(service))
-            // Both app-wide advices, as in production (see SightingCreateWebMvcTest)
-            .setControllerAdvice(new ApiException(), new GlobalExceptionHandler())
+            .setControllerAdvice(new GlobalExceptionHandler())
             // Twilio puts an XML converter on the classpath; Boot orders it last, standalone MockMvc doesn't
             .defaultRequest(post("/").accept(MediaType.APPLICATION_JSON))
             .build();
@@ -197,7 +195,7 @@ class SightingControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"location\": \"Main St\", \"lat\": \"not-a-number\""))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.error").value("Malformed request body"));
+            .andExpect(jsonPath("$.message").value("Malformed request body"));
 
         verify(service, never()).create(any());
     }
