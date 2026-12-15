@@ -1,6 +1,7 @@
 package com.sanctuary.sanctuary_backend.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sanctuary.sanctuary_backend.config.ReporterHasher;
 import com.sanctuary.sanctuary_backend.model.Sighting;
 import com.sanctuary.sanctuary_backend.repository.SightingRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -8,7 +9,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import com.sanctuary.sanctuary_backend.dto.SightingResponse;
 import static org.mockito.ArgumentMatchers.eq;
 import org.mockito.Mock;
@@ -31,13 +31,15 @@ class SightingServiceTest {
     @Mock
     private SimpMessagingTemplate messagingTemplate;
 
-    @InjectMocks
+    private final ReporterHasher hasher = new ReporterHasher("sighting-service-test-secret-32-chars-min");
+
     private SightingService service;
 
     private Sighting sighting;
 
     @BeforeEach
     void setUp() {
+        service = new SightingService(repo, messagingTemplate, hasher);
         sighting = new Sighting();
         sighting.setId("sighting-1");
         sighting.setLocation("Test Location");
@@ -45,7 +47,7 @@ class SightingServiceTest {
         sighting.setLat(37.77);
         sighting.setLng(-122.42);
         sighting.setStatus("pending");
-        sighting.setReportedBy("user-reporter");
+        sighting.setReportedBy(hasher.hash("user-reporter"));
         sighting.setConfirmations(new ArrayList<>());
     }
 
@@ -131,7 +133,7 @@ class SightingServiceTest {
 
     @Test
     void confirm_throwsOnDuplicateConfirmationFromSameUser() {
-        sighting.getConfirmations().add("user-1");
+        sighting.getConfirmations().add(hasher.hash("user-1"));
         when(repo.findById("sighting-1")).thenReturn(Optional.of(sighting));
 
         RuntimeException ex = assertThrows(RuntimeException.class,
@@ -145,7 +147,7 @@ class SightingServiceTest {
     void confirm_addsUserAndStaysPendingBelowThreshold() {
         // 8 existing confirmations -> this will be the 9th, still below threshold of 10
         for (int i = 0; i < 8; i++) {
-            sighting.getConfirmations().add("user-" + i);
+            sighting.getConfirmations().add(hasher.hash("user-" + i));
         }
         when(repo.findById("sighting-1")).thenReturn(Optional.of(sighting));
         when(repo.save(any(Sighting.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -160,7 +162,7 @@ class SightingServiceTest {
     void confirm_flipsToConfirmedExactlyAtThreshold() {
         // 9 existing confirmations -> this will be the 10th, hitting the threshold
         for (int i = 0; i < 9; i++) {
-            sighting.getConfirmations().add("user-" + i);
+            sighting.getConfirmations().add(hasher.hash("user-" + i));
         }
         when(repo.findById("sighting-1")).thenReturn(Optional.of(sighting));
         when(repo.save(any(Sighting.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -175,7 +177,7 @@ class SightingServiceTest {
     void confirm_staysConfirmedWhenAlreadyPastThreshold() {
         // 10 existing confirmations, already flipped to confirmed
         for (int i = 0; i < 10; i++) {
-            sighting.getConfirmations().add("user-" + i);
+            sighting.getConfirmations().add(hasher.hash("user-" + i));
         }
         sighting.setStatus("confirmed");
         when(repo.findById("sighting-1")).thenReturn(Optional.of(sighting));
@@ -217,6 +219,52 @@ class SightingServiceTest {
             () -> service.deleteSighting("missing-id", "user-reporter"));
 
         assertEquals("Sighting not found", ex.getMessage());
+        verify(repo, never()).save(any());
+    }
+
+    // ── Roadmap 3.2: only HMACs of user IDs are stored ─────────────────────
+
+    @Test
+    void create_storesTheReporterHashNeverTheRawId() {
+        sighting.setReportedBy("raw-reporter-id");
+        when(repo.save(any(Sighting.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.create(sighting);
+
+        ArgumentCaptor<Sighting> captor = ArgumentCaptor.forClass(Sighting.class);
+        verify(repo).save(captor.capture());
+        assertEquals(hasher.hash("raw-reporter-id"), captor.getValue().getReportedBy());
+    }
+
+    @Test
+    void confirm_storesTheConfirmerHashNeverTheRawId() {
+        when(repo.findById("sighting-1")).thenReturn(Optional.of(sighting));
+        when(repo.save(any(Sighting.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Sighting result = service.confirm("sighting-1", "raw-confirmer-id");
+
+        assertEquals(List.of(hasher.hash("raw-confirmer-id")), result.getConfirmations());
+        assertFalse(result.getConfirmations().contains("raw-confirmer-id"));
+    }
+
+    @Test
+    void confirm_samePersonTwice_secondIsRejected() {
+        when(repo.findById("sighting-1")).thenReturn(Optional.of(sighting));
+        when(repo.save(any(Sighting.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.confirm("sighting-1", "user-twice");
+
+        assertThrows(RuntimeException.class, () -> service.confirm("sighting-1", "user-twice"));
+        assertEquals(1, sighting.getConfirmations().size());
+    }
+
+    @Test
+    void deleteSighting_rowHoldingARawId_isNotOwnedByAnyone() {
+        // Rows saved before 3.2 hold the raw ID; matching it would mean the hash wasn't applied
+        sighting.setReportedBy("user-reporter");
+        when(repo.findById("sighting-1")).thenReturn(Optional.of(sighting));
+
+        assertThrows(RuntimeException.class, () -> service.deleteSighting("sighting-1", "user-reporter"));
         verify(repo, never()).save(any());
     }
 }

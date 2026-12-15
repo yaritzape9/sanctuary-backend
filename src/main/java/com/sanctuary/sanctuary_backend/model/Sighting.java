@@ -33,11 +33,13 @@ public class Sighting {
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    // HMACs of the confirmers' user IDs (ReporterHasher), never raw IDs
     @ElementCollection
     @CollectionTable(name = "sighting_confirmations", joinColumns = @JoinColumn(name = "sighting_id"))
     @Column(name = "user_id")
     private List<String> confirmations = new ArrayList<>();
 
+    // HMAC of the reporter's user ID (ReporterHasher), never the raw ID
     @Column(nullable = false)
     private String reportedBy;
     

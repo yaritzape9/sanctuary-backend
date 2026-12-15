@@ -46,6 +46,7 @@ jobs:
       - name: Run tests
         env:
           JWT_SECRET: ci-test-secret-do-not-use-in-prod
+          REPORTER_HASH_SECRET: ci-test-reporter-hash-secret-do-not-use-in-prod
           SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/sanctuary
           SPRING_DATASOURCE_USERNAME: sanctuary
           DB_PASSWORD: sanctuary

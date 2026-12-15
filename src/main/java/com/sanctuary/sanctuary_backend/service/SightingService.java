@@ -1,5 +1,6 @@
 package com.sanctuary.sanctuary_backend.service;
 
+import com.sanctuary.sanctuary_backend.config.ReporterHasher;
 import com.sanctuary.sanctuary_backend.model.Sighting;
 import com.sanctuary.sanctuary_backend.repository.SightingRepository;
 import com.sanctuary.sanctuary_backend.exception.SightingNotFoundException;
@@ -19,6 +20,8 @@ public class SightingService {
 
     private final SightingRepository repo;
     private final SimpMessagingTemplate messagingTemplate;
+    // Raw user IDs stop here: sightings store only their HMAC (roadmap 3.2)
+    private final ReporterHasher hasher;
 
     // Threshold is intentionally not exposed to the frontend
     private static final int CONFIRM_THRESHOLD = 10;
@@ -29,6 +32,7 @@ public class SightingService {
 
     public Sighting create(Sighting sighting) {
         sighting.setStatus("pending");
+        sighting.setReportedBy(hasher.hash(sighting.getReportedBy()));
         // createdAt is set automatically via @PrePersist in the model
         Sighting saved = repo.save(sighting);
         broadcastAfterCommit("/topic/sightings/create", SightingResponse.from(saved));
@@ -39,11 +43,12 @@ public class SightingService {
         Sighting s = repo.findById(id)
             .orElseThrow(() -> new SightingNotFoundException("Sighting not found"));
 
-        if (s.getConfirmations().contains(userId)) {
+        String confirmer = hasher.hash(userId);
+        if (s.getConfirmations().contains(confirmer)) {
             throw new DuplicateConfirmationException("Already confirmed");
         }
 
-        s.getConfirmations().add(userId);
+        s.getConfirmations().add(confirmer);
 
         // Flip to confirmed at threshold — number stays backend-only
         if (s.getConfirmations().size() >= CONFIRM_THRESHOLD) {
@@ -59,7 +64,7 @@ public class SightingService {
         Sighting s = repo.findById(id)
             .orElseThrow(() -> new SightingNotFoundException("Sighting not found"));
 
-        if (!s.getReportedBy().equals(userId)) {
+        if (!s.getReportedBy().equals(hasher.hash(userId))) {
             throw new UnauthorizedSightingActionException("You can only delete sightings you reported");
         }
 

@@ -6,6 +6,7 @@ import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sanctuary.sanctuary_backend.config.JwtUtil;
+import com.sanctuary.sanctuary_backend.config.ReporterHasher;
 import com.sanctuary.sanctuary_backend.config.SecurityConfig;
 import com.sanctuary.sanctuary_backend.dto.PanicResult;
 import com.sanctuary.sanctuary_backend.exception.DuplicateConfirmationException;
@@ -218,9 +219,12 @@ class NoLeakResponseTest {
     void webSocketBroadcasts_haveNoPersonalInfo() throws Exception {
         SightingRepository repo = mock(SightingRepository.class);
         SimpMessagingTemplate messaging = mock(SimpMessagingTemplate.class);
-        when(repo.findById("sighting-1")).thenAnswer(inv -> Optional.of(sighting()));
         when(repo.save(any(Sighting.class))).thenAnswer(inv -> inv.getArgument(0));
-        SightingService service = new SightingService(repo, messaging);
+        ReporterHasher hasher = new ReporterHasher("no-leak-test-reporter-hash-secret-32+");
+        Sighting reported = sighting();
+        reported.setReportedBy(hasher.hash(REPORTER_ID));
+        when(repo.findById("sighting-1")).thenAnswer(inv -> Optional.of(reported));
+        SightingService service = new SightingService(repo, messaging, hasher);
 
         service.create(sighting());
         service.confirm("sighting-1", USER_ID);
