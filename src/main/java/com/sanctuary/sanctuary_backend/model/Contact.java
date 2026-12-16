@@ -1,5 +1,6 @@
 package com.sanctuary.sanctuary_backend.model;
 
+import com.sanctuary.sanctuary_backend.config.EncryptedStringConverter;
 import jakarta.persistence.*;
 import lombok.Data;
 import java.time.LocalDateTime;
@@ -16,9 +17,14 @@ public class Contact {
     @Column(nullable = false)
     private String userId;
 
-    @Column(nullable = false)
+    // Encrypted at rest (roadmap 3.3). 512, not 255: a 100-character name in a 3-byte
+    // script encrypts to about 430 characters
+    @Convert(converter = EncryptedStringConverter.class)
+    @Column(nullable = false, length = 512)
     private String name;
 
+    // Encrypted at rest (roadmap 3.3)
+    @Convert(converter = EncryptedStringConverter.class)
     @Column(nullable = false)
     private String phone;
 
