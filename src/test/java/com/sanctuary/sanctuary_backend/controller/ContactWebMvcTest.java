@@ -1,29 +1,28 @@
 package com.sanctuary.sanctuary_backend.controller;
 
 import com.sanctuary.sanctuary_backend.config.JwtUtil;
-import com.sanctuary.sanctuary_backend.config.SecurityConfig;
 import com.sanctuary.sanctuary_backend.model.Contact;
 import com.sanctuary.sanctuary_backend.model.Relationship;
-import com.sanctuary.sanctuary_backend.model.Role;
 import com.sanctuary.sanctuary_backend.service.ContactService;
+import com.sanctuary.sanctuary_backend.support.SecuredWebMvcTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import static com.sanctuary.sanctuary_backend.support.ApiRequests.bearer;
+import static com.sanctuary.sanctuary_backend.support.ApiRequests.invalidFields;
+import static com.sanctuary.sanctuary_backend.support.ApiRequests.json;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -35,11 +34,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * POST and PUT /api/contacts through the real MVC stack: US-only phone numbers stored as
- * +1XXXXXXXXXX, length limits, and 400s that never echo what was submitted.
+ * +1XXXXXXXXXX, length limits, and 400s that never echo what was submitted. Also the exact
+ * status for each way the service can refuse a contact change.
  */
-@WebMvcTest(ContactController.class)
-@Import({SecurityConfig.class, JwtUtil.class})
-@TestPropertySource(properties = "jwt.secret=contact-webmvc-test-secret-long-enough-for-hs256")
+@SecuredWebMvcTest(ContactController.class)
 class ContactWebMvcTest {
 
     private static final String USER_ID = "user-1";
@@ -62,11 +60,7 @@ class ContactWebMvcTest {
     }
 
     private MockHttpServletRequestBuilder send(HttpMethod method, String path, String body) {
-        return request(method, path)
-            .header("Authorization", "Bearer " + jwtUtil.generateToken(USER_ID, Role.USER))
-            .contentType(MediaType.APPLICATION_JSON)
-            .accept(MediaType.APPLICATION_JSON)
-            .content(body);
+        return json(method, path, body).header("Authorization", bearer(jwtUtil, USER_ID));
     }
 
     private static String body(String name, String phone, String relationship) {
@@ -97,8 +91,7 @@ class ContactWebMvcTest {
     @ValueSource(strings = {"+44 20 7946 0958", "123-456-7890", "555-0100", "not a phone"})
     void addContact_nonUsOrInvalidPhone_returns400WithoutEchoingIt(String phone) throws Exception {
         mockMvc.perform(add(body("Mom", phone, "PARENT")))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("Invalid fields: phone"))
+            .andExpect(invalidFields("phone"))
             .andExpect(content().string(not(containsString(phone))));
 
         verifyNoInteractions(contactService);
@@ -107,8 +100,7 @@ class ContactWebMvcTest {
     @Test
     void updateContact_invalidPhone_returns400() throws Exception {
         mockMvc.perform(update(body("Mom", "+44 20 7946 0958", "PARENT")))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("Invalid fields: phone"));
+            .andExpect(invalidFields("phone"));
 
         verify(contactService, never()).updateContact(any(), any(), any(), any(), any());
     }
@@ -116,8 +108,7 @@ class ContactWebMvcTest {
     @Test
     void blankName_returns400() throws Exception {
         mockMvc.perform(add(body("   ", "2125550100", "PARENT")))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("Invalid fields: name"));
+            .andExpect(invalidFields("name"));
 
         verifyNoInteractions(contactService);
     }
@@ -130,15 +121,13 @@ class ContactWebMvcTest {
             .andExpect(status().isOk());
 
         mockMvc.perform(add(body("n".repeat(101), "2125550100", "PARENT")))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("Invalid fields: name"));
+            .andExpect(invalidFields("name"));
     }
 
     @Test
     void missingFields_returns400NamingAll() throws Exception {
         mockMvc.perform(add("{}"))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("Invalid fields: name, phone, relationship"));
+            .andExpect(invalidFields("name, phone, relationship"));
 
         verifyNoInteractions(contactService);
     }
@@ -163,5 +152,45 @@ class ContactWebMvcTest {
             .andExpect(status().isOk());
 
         verify(contactService).addContact(eq(USER_ID), eq("Mom"), eq("+12125550100"), eq(Relationship.PARENT));
+    }
+
+    // ── Refusals from the service ──────────────────────────────────────────
+
+    @Test
+    void sixthContact_returns400WithTheLimit() throws Exception {
+        when(contactService.addContact(anyString(), any(), any(), any())).thenThrow(new IllegalStateException("internal"));
+
+        mockMvc.perform(add(body("Mom", "2125550100", "PARENT")))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().string("Maximum of 5 emergency contacts allowed"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PUT", "DELETE"})
+    void anotherUsersContact_returns403(String method) throws Exception {
+        serviceRefusesWith(new SecurityException("internal"));
+
+        mockMvc.perform(change(method))
+            .andExpect(status().isForbidden())
+            .andExpect(content().string("Contact does not belong to this user"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PUT", "DELETE"})
+    void unknownContact_returns404(String method) throws Exception {
+        serviceRefusesWith(new IllegalArgumentException("internal"));
+
+        mockMvc.perform(change(method))
+            .andExpect(status().isNotFound())
+            .andExpect(content().string(""));
+    }
+
+    private MockHttpServletRequestBuilder change(String method) {
+        return send(HttpMethod.valueOf(method), "/api/contacts/contact-1", body("Mom", "2125550100", "PARENT"));
+    }
+
+    private void serviceRefusesWith(RuntimeException error) {
+        when(contactService.updateContact(anyString(), anyString(), any(), any(), any())).thenThrow(error);
+        doThrow(error).when(contactService).deleteContact(anyString(), anyString());
     }
 }

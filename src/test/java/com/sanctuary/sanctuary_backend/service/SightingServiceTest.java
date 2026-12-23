@@ -8,6 +8,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.mockito.ArgumentCaptor;
 import com.sanctuary.sanctuary_backend.dto.SightingResponse;
 import static org.mockito.ArgumentMatchers.eq;
@@ -81,6 +83,21 @@ class SightingServiceTest {
 
         verify(messagingTemplate, times(1))
             .convertAndSend(eq("/topic/sightings/create"), any(SightingResponse.class));
+    }
+
+    @Test
+    void create_insideATransaction_broadcastsOnlyAfterCommit() {
+        when(repo.save(any(Sighting.class))).thenAnswer(inv -> inv.getArgument(0));
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.create(sighting);
+            verifyNoInteractions(messagingTemplate);
+
+            TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+            verify(messagingTemplate).convertAndSend(eq("/topic/sightings/create"), any(SightingResponse.class));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     @Test
