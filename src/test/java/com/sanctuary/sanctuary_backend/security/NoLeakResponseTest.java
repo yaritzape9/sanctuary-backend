@@ -7,22 +7,20 @@ import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sanctuary.sanctuary_backend.config.JwtUtil;
 import com.sanctuary.sanctuary_backend.config.ReporterHasher;
-import com.sanctuary.sanctuary_backend.config.SecurityConfig;
 import com.sanctuary.sanctuary_backend.dto.PanicResult;
 import com.sanctuary.sanctuary_backend.exception.DuplicateConfirmationException;
 import com.sanctuary.sanctuary_backend.exception.SightingNotFoundException;
 import com.sanctuary.sanctuary_backend.exception.UnauthorizedSightingActionException;
 import com.sanctuary.sanctuary_backend.model.Contact;
 import com.sanctuary.sanctuary_backend.model.Relationship;
-import com.sanctuary.sanctuary_backend.model.Role;
 import com.sanctuary.sanctuary_backend.model.Sighting;
 import com.sanctuary.sanctuary_backend.repository.SightingRepository;
 import com.sanctuary.sanctuary_backend.security.EndpointAuthMatrixTest.Route;
 import com.sanctuary.sanctuary_backend.service.AuthService;
 import com.sanctuary.sanctuary_backend.service.ContactService;
-import com.sanctuary.sanctuary_backend.service.IdempotencyStore;
 import com.sanctuary.sanctuary_backend.service.PanicService;
 import com.sanctuary.sanctuary_backend.service.SightingService;
+import com.sanctuary.sanctuary_backend.support.SecuredWebMvcTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,14 +30,11 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -49,6 +44,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+import static com.sanctuary.sanctuary_backend.support.ApiRequests.bearer;
+import static com.sanctuary.sanctuary_backend.support.ApiRequests.json;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -67,9 +64,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * on the auth routes, which only the Next.js server calls.
  * Coordinate precision (3 decimals) is checked once rounding ships in 3.5.
  */
-@WebMvcTest
-@Import({SecurityConfig.class, JwtUtil.class, IdempotencyStore.class})
-@TestPropertySource(properties = "jwt.secret=" + EndpointAuthMatrixTest.SECRET)
+@SecuredWebMvcTest
 class NoLeakResponseTest {
 
     private static final String USER_ID = "caller-id-7f3a9c";
@@ -251,7 +246,7 @@ class NoLeakResponseTest {
 
     private MockHttpServletResponse call(Route route) throws Exception {
         MockHttpServletRequestBuilder builder = request(route.method(), route.path())
-            .header("Authorization", "Bearer " + jwtUtil.generateToken(USER_ID, Role.USER));
+            .header("Authorization", bearer(jwtUtil, USER_ID));
         if (route.body() != null) {
             builder.contentType(MediaType.APPLICATION_JSON).content(route.body());
         }

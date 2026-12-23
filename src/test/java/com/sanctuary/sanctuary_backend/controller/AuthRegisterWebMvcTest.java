@@ -1,29 +1,25 @@
 package com.sanctuary.sanctuary_backend.controller;
 
-import com.sanctuary.sanctuary_backend.config.JwtUtil;
-import com.sanctuary.sanctuary_backend.config.SecurityConfig;
 import com.sanctuary.sanctuary_backend.exception.EmailAlreadyRegisteredException;
 import com.sanctuary.sanctuary_backend.exception.InvalidCredentialsException;
 import com.sanctuary.sanctuary_backend.service.AuthService;
+import com.sanctuary.sanctuary_backend.support.SecuredWebMvcTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.context.annotation.Import;
-import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.util.Map;
 
+import static com.sanctuary.sanctuary_backend.support.ApiRequests.invalidFields;
+import static com.sanctuary.sanctuary_backend.support.ApiRequests.postJson;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -32,9 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * POST /api/auth/register through the real MVC stack: security filter, Jackson config and
  * every @RestControllerAdvice the app registers, so the status codes hold when they compete.
  */
-@WebMvcTest(AuthController.class)
-@Import({SecurityConfig.class, JwtUtil.class})
-@TestPropertySource(properties = "jwt.secret=auth-register-test-secret-long-enough-for-hs256")
+@SecuredWebMvcTest(AuthController.class)
 class AuthRegisterWebMvcTest {
 
     private static final String VALID_PASSWORD = "x".repeat(12);
@@ -46,10 +40,7 @@ class AuthRegisterWebMvcTest {
     private AuthService authService;
 
     private MockHttpServletRequestBuilder register(String body) {
-        return post("/api/auth/register")
-            .contentType(MediaType.APPLICATION_JSON)
-            .accept(MediaType.APPLICATION_JSON)
-            .content(body);
+        return postJson("/api/auth/register", body);
     }
 
     private static String body(String email, String password) {
@@ -79,8 +70,7 @@ class AuthRegisterWebMvcTest {
     @Test
     void passwordOf11Characters_returns400WithoutEchoingIt() throws Exception {
         mockMvc.perform(register(body("new@example.com", "SECRET-PASS")))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("Invalid fields: password"))
+            .andExpect(invalidFields("password"))
             .andExpect(content().string(not(containsString("SECRET-PASS"))));
 
         verify(authService, never()).register(any(), any());
@@ -89,8 +79,7 @@ class AuthRegisterWebMvcTest {
     @Test
     void passwordOver72Characters_returns400() throws Exception {
         mockMvc.perform(register(body("new@example.com", "x".repeat(73))))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("Invalid fields: password"));
+            .andExpect(invalidFields("password"));
 
         verify(authService, never()).register(any(), any());
     }
@@ -98,8 +87,7 @@ class AuthRegisterWebMvcTest {
     @Test
     void invalidEmail_returns400WithoutEchoingIt() throws Exception {
         mockMvc.perform(register(body("not-an-email", VALID_PASSWORD)))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("Invalid fields: email"))
+            .andExpect(invalidFields("email"))
             .andExpect(content().string(not(containsString("not-an-email"))));
 
         verify(authService, never()).register(any(), any());
@@ -108,8 +96,7 @@ class AuthRegisterWebMvcTest {
     @Test
     void missingFields_returns400NamingBoth() throws Exception {
         mockMvc.perform(register("{}"))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("Invalid fields: email, password"));
+            .andExpect(invalidFields("email, password"));
 
         verify(authService, never()).register(any(), any());
     }
@@ -142,10 +129,7 @@ class AuthRegisterWebMvcTest {
         when(authService.login("user@example.com", "wrong-password"))
             .thenThrow(new InvalidCredentialsException());
 
-        mockMvc.perform(post("/api/auth/login")
-                .contentType(MediaType.APPLICATION_JSON)
-                .accept(MediaType.APPLICATION_JSON)
-                .content(body("user@example.com", "wrong-password")))
+        mockMvc.perform(postJson("/api/auth/login", body("user@example.com", "wrong-password")))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.error").value("Invalid credentials"))
             .andExpect(content().string(not(containsString("wrong-password"))));

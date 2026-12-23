@@ -1,25 +1,23 @@
 package com.sanctuary.sanctuary_backend.controller;
 
 import com.sanctuary.sanctuary_backend.config.JwtUtil;
-import com.sanctuary.sanctuary_backend.config.SecurityConfig;
 import com.sanctuary.sanctuary_backend.dto.PanicResult;
-import com.sanctuary.sanctuary_backend.model.Role;
-import com.sanctuary.sanctuary_backend.service.IdempotencyStore;
 import com.sanctuary.sanctuary_backend.service.PanicService;
+import com.sanctuary.sanctuary_backend.support.SecuredWebMvcTest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.util.UUID;
+
+import static com.sanctuary.sanctuary_backend.support.ApiRequests.bearer;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -36,12 +34,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * non-numeric coordinates still send the alert, with no location. The response says truthfully
  * whether the texts went out: 200 sent/partial, 502 failed (safe to retry), 422 no contacts.
  */
-@WebMvcTest(PanicController.class)
-@Import({SecurityConfig.class, JwtUtil.class, IdempotencyStore.class})
-@TestPropertySource(properties = "jwt.secret=panic-trigger-test-secret-long-enough-for-hs256")
+@SecuredWebMvcTest(PanicController.class)
 class PanicTriggerWebMvcTest {
 
     private static final String USER_ID = "user-1";
+
+    // New for every test: the store is shared by the whole class and remembers keys for 5 minutes
+    private final String key = UUID.randomUUID().toString();
 
     @Autowired
     private MockMvc mockMvc;
@@ -59,8 +58,11 @@ class PanicTriggerWebMvcTest {
     }
 
     private MockHttpServletRequestBuilder trigger() {
-        return post("/api/panic/trigger")
-            .header("Authorization", "Bearer " + jwtUtil.generateToken(USER_ID, Role.USER));
+        return post("/api/panic/trigger").header("Authorization", bearer(jwtUtil, USER_ID));
+    }
+
+    private MockHttpServletRequestBuilder safe() {
+        return post("/api/panic/safe").header("Authorization", bearer(jwtUtil, USER_ID));
     }
 
     private MockHttpServletRequestBuilder trigger(String body) {
@@ -132,8 +134,6 @@ class PanicTriggerWebMvcTest {
     @Test
     void retryWithSameIdempotencyKey_sendsOnce_andReplaysTheResult() throws Exception {
         when(panicService.triggerAlert(anyString(), any(), any())).thenReturn(new PanicResult(1, 1));
-        String key = "3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90";
-
         for (int i = 0; i < 2; i++) {
             mockMvc.perform(trigger("{}").header("Idempotency-Key", key))
                 .andExpect(status().isOk())
@@ -154,11 +154,34 @@ class PanicTriggerWebMvcTest {
     void safe_reportsWhatActuallyHappened(int sent, int failed, int httpStatus, String bodyStatus) throws Exception {
         when(panicService.sendAllClear(anyString())).thenReturn(new PanicResult(sent, failed));
 
-        mockMvc.perform(post("/api/panic/safe")
-                .header("Authorization", "Bearer " + jwtUtil.generateToken(USER_ID, Role.USER)))
+        mockMvc.perform(safe())
             .andExpect(status().is(httpStatus))
             .andExpect(jsonPath("$.status").value(bodyStatus))
             .andExpect(jsonPath("$.sent").value(sent))
             .andExpect(jsonPath("$.failed").value(failed));
+
+        verify(panicService).sendAllClear(USER_ID);
+    }
+
+    @Test
+    void safe_retryWithSameIdempotencyKey_sendsOnce_andReplaysTheResult() throws Exception {
+        when(panicService.sendAllClear(anyString())).thenReturn(new PanicResult(1, 1));
+
+        for (int i = 0; i < 2; i++) {
+            mockMvc.perform(safe().header("Idempotency-Key", key))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("partial"));
+        }
+
+        verify(panicService, times(1)).sendAllClear(USER_ID);
+    }
+
+    @Test
+    void sameKeyOnTriggerAndSafe_sendsBoth() throws Exception {
+        mockMvc.perform(trigger("{}").header("Idempotency-Key", key)).andExpect(status().isOk());
+        mockMvc.perform(safe().header("Idempotency-Key", key)).andExpect(status().isOk());
+
+        verify(panicService).triggerAlert(eq(USER_ID), isNull(), isNull());
+        verify(panicService).sendAllClear(USER_ID);
     }
 }

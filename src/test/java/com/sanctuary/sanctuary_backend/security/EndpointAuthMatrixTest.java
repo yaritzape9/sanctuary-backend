@@ -2,16 +2,15 @@ package com.sanctuary.sanctuary_backend.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sanctuary.sanctuary_backend.config.JwtUtil;
-import com.sanctuary.sanctuary_backend.config.SecurityConfig;
 import com.sanctuary.sanctuary_backend.dto.PanicResult;
 import com.sanctuary.sanctuary_backend.model.Contact;
 import com.sanctuary.sanctuary_backend.model.Role;
 import com.sanctuary.sanctuary_backend.model.Sighting;
 import com.sanctuary.sanctuary_backend.service.AuthService;
 import com.sanctuary.sanctuary_backend.service.ContactService;
-import com.sanctuary.sanctuary_backend.service.IdempotencyStore;
 import com.sanctuary.sanctuary_backend.service.PanicService;
 import com.sanctuary.sanctuary_backend.service.SightingService;
+import com.sanctuary.sanctuary_backend.support.SecuredWebMvcTest;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,12 +21,9 @@ import org.mockito.Mockito;
 import org.mockito.invocation.Invocation;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -44,6 +40,7 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static com.sanctuary.sanctuary_backend.support.ApiRequests.bearer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -63,12 +60,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * service tests, since services are mocked here.
  * Dev-only routes (/api/dev/**) are not loaded without the dev profile; see DevProfileGateTest.
  */
-@WebMvcTest
-@Import({SecurityConfig.class, JwtUtil.class, IdempotencyStore.class})
-@TestPropertySource(properties = "jwt.secret=" + EndpointAuthMatrixTest.SECRET)
+@SecuredWebMvcTest
 class EndpointAuthMatrixTest {
 
-    static final String SECRET = "endpoint-matrix-test-secret-long-enough-for-hs256";
     static final String ATTACKER = "attacker-user-id";
     static final String VICTIM = "victim-user-id";
 
@@ -204,7 +198,7 @@ class EndpointAuthMatrixTest {
     @ParameterizedTest
     @MethodSource("protectedRoutes")
     void protectedRoute_acceptsValidToken(Route route) throws Exception {
-        mockMvc.perform(build(route, route.body(), "").header("Authorization", bearer(ATTACKER)))
+        mockMvc.perform(build(route, route.body(), "").header("Authorization", bearer(jwtUtil, ATTACKER)))
             .andExpect(status().is2xxSuccessful());
     }
 
@@ -258,7 +252,7 @@ class EndpointAuthMatrixTest {
             .setSubject(ATTACKER)
             .setIssuedAt(new Date(System.currentTimeMillis() - 120_000))
             .setExpiration(new Date(System.currentTimeMillis() - 60_000))
-            .signWith(Keys.hmacShaKeyFor(SECRET.getBytes()))
+            .signWith(Keys.hmacShaKeyFor(SecuredWebMvcTest.JWT_SECRET.getBytes()))
             .compact();
         mockMvc.perform(build(route, route.body(), "").header("Authorization", "Bearer " + expired))
             .andExpect(status().isUnauthorized());
@@ -274,7 +268,7 @@ class EndpointAuthMatrixTest {
             "\\{", "{\"userId\":\"" + VICTIM + "\",\"reportedBy\":\"" + VICTIM + "\",");
 
         mockMvc.perform(build(route, spoofedBody, "?userId=" + VICTIM)
-                .header("Authorization", bearer(ATTACKER)))
+                .header("Authorization", bearer(jwtUtil, ATTACKER)))
             .andExpect(status().is2xxSuccessful());
 
         String serviceArgs = serviceArguments();
@@ -287,10 +281,6 @@ class EndpointAuthMatrixTest {
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────
-
-    private String bearer(String userId) {
-        return "Bearer " + jwtUtil.generateToken(userId, Role.USER);
-    }
 
     private MockHttpServletRequestBuilder build(Route route, String body, String query) {
         MockHttpServletRequestBuilder builder = request(route.method(), route.path() + query);

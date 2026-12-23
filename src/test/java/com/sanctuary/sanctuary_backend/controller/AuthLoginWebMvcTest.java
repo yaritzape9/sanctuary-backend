@@ -1,35 +1,32 @@
 package com.sanctuary.sanctuary_backend.controller;
 
-import com.sanctuary.sanctuary_backend.config.JwtUtil;
-import com.sanctuary.sanctuary_backend.config.SecurityConfig;
+import com.sanctuary.sanctuary_backend.exception.EmailAlreadyRegisteredException;
+import com.sanctuary.sanctuary_backend.exception.InvalidGoogleTokenException;
 import com.sanctuary.sanctuary_backend.service.AuthService;
+import com.sanctuary.sanctuary_backend.support.SecuredWebMvcTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.context.annotation.Import;
-import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.util.Map;
 
+import static com.sanctuary.sanctuary_backend.support.ApiRequests.invalidFields;
+import static com.sanctuary.sanctuary_backend.support.ApiRequests.postJson;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Body validation for POST /api/auth/login and /api/auth/oauth-sync through the real MVC stack. */
-@WebMvcTest(AuthController.class)
-@Import({SecurityConfig.class, JwtUtil.class})
-@TestPropertySource(properties = "jwt.secret=auth-login-test-secret-long-enough-for-hs256")
+/** POST /api/auth/login and /api/auth/oauth-sync through the real MVC stack. */
+@SecuredWebMvcTest(AuthController.class)
 class AuthLoginWebMvcTest {
 
     @Autowired
@@ -37,13 +34,6 @@ class AuthLoginWebMvcTest {
 
     @MockBean
     private AuthService authService;
-
-    private MockHttpServletRequestBuilder postJson(String path, String body) {
-        return post(path)
-            .contentType(MediaType.APPLICATION_JSON)
-            .accept(MediaType.APPLICATION_JSON)
-            .content(body);
-    }
 
     // ── login ──────────────────────────────────────────────────────────────
 
@@ -61,8 +51,7 @@ class AuthLoginWebMvcTest {
     @Test
     void login_missingFields_returns400NamingBoth() throws Exception {
         mockMvc.perform(postJson("/api/auth/login", "{}"))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("Invalid fields: email, password"));
+            .andExpect(invalidFields("email, password"));
 
         verify(authService, never()).login(any(), any());
     }
@@ -70,8 +59,7 @@ class AuthLoginWebMvcTest {
     @Test
     void login_invalidEmail_returns400WithoutEchoingIt() throws Exception {
         mockMvc.perform(postJson("/api/auth/login", "{\"email\":\"PRIVATE-not-an-email\",\"password\":\"pw\"}"))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("Invalid fields: email"))
+            .andExpect(invalidFields("email"))
             .andExpect(content().string(not(containsString("PRIVATE-not-an-email"))));
 
         verify(authService, never()).login(any(), any());
@@ -81,8 +69,7 @@ class AuthLoginWebMvcTest {
     void login_passwordOver72Characters_returns400WithoutEchoingIt() throws Exception {
         String tooLong = "S".repeat(73);
         mockMvc.perform(postJson("/api/auth/login", "{\"email\":\"user@example.com\",\"password\":\"" + tooLong + "\"}"))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("Invalid fields: password"))
+            .andExpect(invalidFields("password"))
             .andExpect(content().string(not(containsString(tooLong))));
 
         verify(authService, never()).login(any(), any());
@@ -91,10 +78,42 @@ class AuthLoginWebMvcTest {
     // ── oauth-sync ─────────────────────────────────────────────────────────
 
     @Test
-    void oauthSync_blankIdToken_returns400() throws Exception {
-        mockMvc.perform(postJson("/api/auth/oauth-sync", "{\"idToken\":\"  \"}"))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("Invalid fields: idToken"));
+    void oauthSync_passesOnlyTheIdToken_ignoringClientIdentityFields() throws Exception {
+        when(authService.oauthSync("google-id-token")).thenReturn(Map.of("userId", "u1", "token", "t"));
+
+        mockMvc.perform(postJson("/api/auth/oauth-sync",
+                "{\"idToken\":\"google-id-token\",\"email\":\"victim@test.com\",\"googleId\":\"victim-google\"}"))
+            .andExpect(status().isOk());
+
+        verify(authService).oauthSync("google-id-token");
+    }
+
+    @Test
+    void oauthSync_invalidGoogleToken_returns401() throws Exception {
+        when(authService.oauthSync(any())).thenThrow(new InvalidGoogleTokenException());
+
+        mockMvc.perform(postJson("/api/auth/oauth-sync", "{\"idToken\":\"forged\"}"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.error").value("Google sign-in could not be verified"));
+    }
+
+    @Test
+    void oauthSync_emailHasPasswordAccount_returns409() throws Exception {
+        when(authService.oauthSync(any())).thenThrow(new EmailAlreadyRegisteredException());
+
+        mockMvc.perform(postJson("/api/auth/oauth-sync", "{\"idToken\":\"valid\"}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error").exists());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"idToken\":\"  \"}",
+        "{\"email\":\"victim@test.com\",\"googleId\":\"victim-google\"}"
+    })
+    void oauthSync_blankOrMissingIdToken_returns400(String body) throws Exception {
+        mockMvc.perform(postJson("/api/auth/oauth-sync", body))
+            .andExpect(invalidFields("idToken"));
 
         verify(authService, never()).oauthSync(any());
     }
@@ -103,8 +122,7 @@ class AuthLoginWebMvcTest {
     void oauthSync_oversizedIdToken_returns400WithoutEchoingIt() throws Exception {
         String huge = "t".repeat(4097);
         mockMvc.perform(postJson("/api/auth/oauth-sync", "{\"idToken\":\"" + huge + "\"}"))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.message").value("Invalid fields: idToken"))
+            .andExpect(invalidFields("idToken"))
             .andExpect(content().string(not(containsString(huge))));
 
         verify(authService, never()).oauthSync(any());
