@@ -43,6 +43,18 @@ class SightingResponseTest {
     }
 
     @Test
+    void from_roundsCoordinatesOfRowsSavedBeforeRounding() {
+        Sighting old = sighting();
+        old.setLat(40.712776);
+        old.setLng(-74.005974);
+
+        SightingResponse response = SightingResponse.from(old);
+
+        assertThat(response.getLat()).isEqualTo(40.713);
+        assertThat(response.getLng()).isEqualTo(-74.006);
+    }
+
+    @Test
     void from_jsonExposesOnlyPublicFields() throws Exception {
         String json = mapper.writeValueAsString(SightingResponse.from(sighting()));
 

@@ -42,6 +42,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static com.sanctuary.sanctuary_backend.support.ApiRequests.bearer;
@@ -62,7 +63,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *
  * Allowed on purpose: a user's own contacts (name, phone) on the contacts routes, and userId
  * on the auth routes, which only the Next.js server calls.
- * Coordinate precision (3 decimals) is checked once rounding ships in 3.5.
+ * Coordinates never have more than 3 decimals (about 100 m, roadmap 3.5).
  */
 @SecuredWebMvcTest
 class NoLeakResponseTest {
@@ -78,6 +79,9 @@ class NoLeakResponseTest {
 
     private static final List<String> PRIVATE_FIELDS = List.of(
         "\"userId\"", "\"reportedBy\"", "\"confirmations\"", "\"email\"", "\"password\"", "\"googleId\"");
+
+    // A lat or lng with 4 or more decimals, which could point at someone's home
+    private static final Pattern EXACT_COORDINATE = Pattern.compile("\"(lat|lng)\":-?\\d+\\.\\d{4,}");
 
     @Autowired
     private MockMvc mockMvc;
@@ -157,7 +161,9 @@ class NoLeakResponseTest {
         if (route.pattern().startsWith("/api/auth/")) {
             forbidden.removeAll(List.of("\"userId\"", USER_ID));
         }
-        assertThat(response.getContentAsString()).as("%s body", route).doesNotContain(forbidden);
+        assertThat(response.getContentAsString()).as("%s body", route)
+            .doesNotContain(forbidden)
+            .doesNotContainPattern(EXACT_COORDINATE);
     }
 
     // ── Errors ─────────────────────────────────────────────────────────────
@@ -229,7 +235,7 @@ class NoLeakResponseTest {
         verify(messaging, times(3)).convertAndSend(anyString(), payloads.capture());
         for (Object payload : payloads.getAllValues()) {
             String json = objectMapper.writeValueAsString(payload);
-            assertThat(json).doesNotContain(PRIVATE_FIELDS);
+            assertThat(json).doesNotContain(PRIVATE_FIELDS).doesNotContainPattern(EXACT_COORDINATE);
             assertNoPersonalText(json);
         }
     }
@@ -258,8 +264,8 @@ class NoLeakResponseTest {
         s.setId("sighting-1");
         s.setLocation("Main St");
         s.setDescription("Two vans");
-        s.setLat(40.7);
-        s.setLng(-74.0);
+        s.setLat(40.712776);
+        s.setLng(-74.005974);
         s.setReportedBy(REPORTER_ID);
         s.setConfirmations(new ArrayList<>(List.of(CONFIRMER_ID)));
         return s;

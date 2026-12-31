@@ -1,6 +1,7 @@
 package com.sanctuary.sanctuary_backend.dto;
 
 import com.sanctuary.sanctuary_backend.model.Sighting;
+import com.sanctuary.sanctuary_backend.util.Coordinates;
 import lombok.Data;
 import java.time.LocalDateTime;
 
@@ -22,8 +23,9 @@ public class SightingResponse {
         dto.setId(s.getId());
         dto.setLocation(s.getLocation());
         dto.setDescription(s.getDescription());
-        dto.setLat(s.getLat());
-        dto.setLng(s.getLng());
+        // Rounded before saving too; this covers rows saved before that
+        dto.setLat(Coordinates.round(s.getLat()));
+        dto.setLng(Coordinates.round(s.getLng()));
         dto.setStatus(s.getStatus());
         dto.setCreatedAt(s.getCreatedAt());
         return dto;
