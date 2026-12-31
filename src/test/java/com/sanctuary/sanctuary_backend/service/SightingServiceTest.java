@@ -254,6 +254,20 @@ class SightingServiceTest {
     }
 
     @Test
+    void create_storesRoundedCoordinatesNeverTheExactPoint() {
+        sighting.setLat(37.774929);
+        sighting.setLng(-122.419416);
+        when(repo.save(any(Sighting.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.create(sighting);
+
+        ArgumentCaptor<Sighting> captor = ArgumentCaptor.forClass(Sighting.class);
+        verify(repo).save(captor.capture());
+        assertEquals(37.775, captor.getValue().getLat());
+        assertEquals(-122.419, captor.getValue().getLng());
+    }
+
+    @Test
     void confirm_storesTheConfirmerHashNeverTheRawId() {
         when(repo.findById("sighting-1")).thenReturn(Optional.of(sighting));
         when(repo.save(any(Sighting.class))).thenAnswer(inv -> inv.getArgument(0));

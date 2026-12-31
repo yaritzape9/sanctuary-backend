@@ -10,6 +10,7 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import com.sanctuary.sanctuary_backend.dto.SightingResponse;
+import com.sanctuary.sanctuary_backend.util.Coordinates;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import java.util.List;
@@ -33,6 +34,9 @@ public class SightingService {
     public Sighting create(Sighting sighting) {
         sighting.setStatus("pending");
         sighting.setReportedBy(hasher.hash(sighting.getReportedBy()));
+        // The exact point is never stored: it could be the reporter's home
+        sighting.setLat(Coordinates.round(sighting.getLat()));
+        sighting.setLng(Coordinates.round(sighting.getLng()));
         // createdAt is set automatically via @PrePersist in the model
         Sighting saved = repo.save(sighting);
         broadcastAfterCommit("/topic/sightings/create", SightingResponse.from(saved));
